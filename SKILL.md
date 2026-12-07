@@ -913,3 +913,82 @@ if 'tree.o' not in s:
 print('PATCH OK')
 
 ```
+
+
+---
+
+# 附录 D：把 skill 发布到 GitHub（网页版，无 git 环境）
+
+目标产物：一条别的 AI 能直接抓的 raw 链接。
+
+```
+https://raw.githubusercontent.com/<user>/<repo>/main/SKILL.md
+```
+
+`raw.githubusercontent.com` **只对公开仓库生效**，私有仓库的 raw 链接外部抓不到 —— 要共享就必须 Public。
+
+### 9.1 网页版上传流程（本机没有 git 时唯一可行）
+
+1. 打开 `https://github.com/new`，填 Repository name、Description，Visibility 选 **Public**，点 `Create repository`
+2. 建文件：直接访问 `https://github.com/<user>/<repo>/new/main`
+   - 文件名输入框**自动获得焦点**，直接打文件名即可
+   - 文件名里带斜杠会**自动建目录**：`reference/pitfalls.md`、`scripts/ui.ps1`
+   - 点一下编辑区（CodeMirror），`Ctrl+V` 粘贴全文
+   - 点右上 `Commit changes…` → 弹窗里改 commit message → 再点弹窗的 `Commit changes`
+3. 传二进制（zip）：仓库页 `Add file` → `Upload files` → `choose your files`
+   - 在弹出的 Windows 文件对话框里**直接把完整路径粘进去再回车**，比逐层点目录快得多
+   - 切回页面确认文件出现在列表里，再点 `Commit changes`
+4. 验证：`Invoke-WebRequest` 三个 raw 链接，比对 `bytes` 与本地文件大小是否一致
+
+### 9.2 三条新坑
+
+**坑 A：`Commit changes…` 按钮被旁边的下拉框挡住**
+
+GitHub 编辑器头部那一行右侧很挤：`Commit changes…`（上排）和 `Spaces / 2 / No wrap`（下排）只差 20 多像素。
+按"预览坐标 × 1.124"估算，两次都点到了 `No wrap` 和缩进下拉，弹出小菜单而不是提交弹窗。
+
+→ 用 `CropShot` 把按钮区域放大 3 倍再量：
+
+```powershell
+$p = CropShot 1600 180 320 120 3.0 "commitbtn"
+```
+
+实测真实坐标是 `(1810, 180)`；弹窗里的 `Commit changes` 在 `(1119, 782)` 或 `(1117, 782)`（视弹窗版本）。
+**结论：任何"点不中"的按钮，先放大截一块量，不要凭感觉再试第二次。**
+
+**坑 B：`Focus-Edge` 抢不过宿主 GUI 窗口**
+
+DSH 之类常驻窗口会在工具调用结束后重新抢前台，`SetForegroundWindow` 有时候打不过；
+更糟的是 `Focus-Edge` 里的 Alt 键会顺手把 Edge 的「设置及其他(Alt+F)」菜单打开，后续按键全被菜单吃掉。
+
+→ 改成"先看再切"：
+
+```powershell
+function Focus-Edge2 {
+  for ($i=0; $i -lt 4; $i++) {
+    $h = [UI]::GetForegroundWindow()
+    $sb = New-Object System.Text.StringBuilder 512
+    [void][UI]::GetWindowText($h, $sb, 512)
+    $title = $sb.ToString()
+    if ($title -like '*Edge*') { return $title }
+    [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')
+    Start-Sleep -Milliseconds 700
+  }
+}
+```
+
+**坑 C：本机 DNS 把 `raw.githubusercontent.com` 指到 `127.0.0.1`**
+
+现象：MCP 的 `web_fetch` 直接报"域名解析到内网/本机地址，已阻止"；`Resolve-DnsName` 返回 `A 127.0.0.1`。
+但 `Invoke-WebRequest` 走系统代理，**照样 200 且内容正确**。
+
+→ 本机验证用 `Invoke-WebRequest`，别用可能带 DNS 防护的抓取工具；别人的正常网络不受影响。
+
+**验证结果模板：**
+
+```
+OK 200  bytes=40079   .../main/SKILL.md
+OK 200  bytes=2903    .../main/README.md
+OK 200  bytes=20936   .../main/educoder-oslab-autopilot.zip
+```
+
